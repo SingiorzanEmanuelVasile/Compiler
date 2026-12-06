@@ -49,9 +49,7 @@ namespace compiler {
 
     Expr* Parser::parseIntegerLiteralExpr() {
         const Token& token = advance();
-
         std::string_view text = sourceManager_.getText(token.span);
-
         std::int64_t value = 0;
 
         for (char c : text) {
@@ -123,6 +121,32 @@ namespace compiler {
             return arena_.make<UnaryExpr>(span, UnaryOp::LogicalNot, operand);
         }
 
+        if (check(TokenKind::Tilde)) {
+            const Token& opToken = advance();
+            Expr* operand = parseUnaryExpr();
+
+            SourceSpan span{opToken.span.file, opToken.span.begin, operand->span.end};
+            return arena_.make<UnaryExpr>(span, UnaryOp::BitwiseNot, operand);
+        }
+
+        if (check(TokenKind::And)) {
+            const Token& opToken = advance();
+            Expr* operand = parseUnaryExpr();
+
+            SourceSpan span{opToken.span.file, opToken.span.begin, operand->span.end};
+
+            return arena_.make<UnaryExpr>(span, UnaryOp::AddressOf, operand);
+        }
+
+        if (check(TokenKind::Star)) {
+            const Token& opToken = advance();
+            Expr* operand = parseUnaryExpr();
+
+            SourceSpan span{opToken.span.file, opToken.span.begin, operand->span.end};
+
+            return arena_.make<UnaryExpr>(span, UnaryOp::Dereference, operand);
+        }
+
         return parsePostfixExpr();
     }
 
@@ -132,9 +156,7 @@ namespace compiler {
         while (check(TokenKind::Star) || check(TokenKind::Slash) || check(TokenKind::Percent)) {
 
             const Token& opToken = advance();
-
             Expr* right = parseUnaryExpr();
-
             BinaryOp op;
 
             switch (opToken.kind) {
@@ -192,12 +214,12 @@ namespace compiler {
     }
 
     Expr* Parser::parseRelationalExpr() {
-        Expr* left = parseAdditiveExpr();
+        Expr* left = parseShiftExpr();
 
         while (check(TokenKind::Less) || check(TokenKind::LessEqual) || check(TokenKind::Greater) || check(TokenKind::GreaterEqual)) {
             const Token& opToken = advance();
 
-            Expr* right = parseAdditiveExpr();
+            Expr* right = parseShiftExpr();
 
             BinaryOp op;
 
@@ -227,6 +249,24 @@ namespace compiler {
             left = arena_.make<BinaryExpr>(span, left, op, right);
 
         }
+        return left;
+    }
+
+    Expr* Parser::parseShiftExpr() {
+        Expr* left = parseAdditiveExpr();
+
+        while (check(TokenKind::ShiftLeft) || check(TokenKind::ShiftRight)) {
+
+            const Token& opToken = advance();
+
+            BinaryOp op = opToken.kind == TokenKind::ShiftLeft ? BinaryOp::ShiftLeft : BinaryOp::ShiftRight;
+
+            Expr* right = parseAdditiveExpr();
+            SourceSpan span{left->span.file, left->span.begin, right->span.end};
+
+            left = arena_.make<BinaryExpr>(span, left, op, right);
+        }
+
         return left;
     }
 
@@ -262,7 +302,7 @@ namespace compiler {
     }
 
     Expr* Parser::parseLogicalAndExpr() {
-        Expr* left = parseEqualityExpr();
+        Expr* left = parseBitwiseOrExpr();
 
         while (check(TokenKind::AndAnd)) {
             advance();
@@ -293,6 +333,51 @@ namespace compiler {
         return left;
     }
 
+    Expr* Parser::parseBitwiseAndExpr() {
+        Expr* left = parseEqualityExpr();
+
+        while (check(TokenKind::And)) {
+            advance();
+
+            Expr* right = parseBitwiseAndExpr();
+            SourceSpan span{left->span.file, left->span.begin, right->span.end};
+
+            left = arena_.make<BinaryExpr>(span, left, BinaryOp::BitwiseAnd, right);
+        }
+
+        return left;
+    }
+
+    Expr* Parser::parseBitwiseXorExpr() {
+        Expr* left = parseBitwiseAndExpr();
+
+        while (check(TokenKind::Xor)) {
+            advance();
+
+            Expr* right = parseBitwiseAndExpr();
+            SourceSpan span{left->span.file, left->span.begin, right->span.end};
+
+            left = arena_.make<BinaryExpr>(span, left, BinaryOp::BitwiseXor, right);
+        }
+
+        return left;
+    }
+
+    Expr* Parser::parseBitwiseOrExpr() {
+        Expr* left = parseBitwiseXorExpr();
+
+        while (check(TokenKind::Or)) {
+            advance();
+
+            Expr* right = parseBitwiseXorExpr();
+            SourceSpan span{left->span.file, left->span.begin, right->span.end};
+
+            left = arena_.make<BinaryExpr>(span, left, BinaryOp::BitwiseOr, right);
+        }
+
+        return left;
+    }
+
     Expr* Parser::parseExpression() {
         return parseLogicalOrExpr();
     }
@@ -300,25 +385,54 @@ namespace compiler {
     Expr* Parser::parsePostfixExpr() {
         Expr* expression = parsePrimaryExpr();
 
-        while (check(TokenKind::LeftParen)) {
-            advance();
+        while (true) {
+            if (check(TokenKind::LeftParen)) {
+                advance();
 
-            std::vector<Expr*> arguments;
+                std::vector<Expr*> arguments;
+                if (!check(TokenKind::RightParen)) {
+                    do {
+                        arguments.push_back(parseExpression());
+                    } while (match(TokenKind::Comma));
+                }
 
-            if (!check(TokenKind::RightParen)) {
-                do {
-                    arguments.push_back(parseExpression());
-                }while (match(TokenKind::Comma));
+                const Token& rightParen = expect(TokenKind::RightParen);
+                SourceSpan span{expression->span.file, expression->span.begin, rightParen.span.end};
+
+                expression = arena_.make<CallExpr>(span, expression, std::move(arguments));
+            } else if (check(TokenKind::LeftBracket)) {
+                advance();
+
+                Expr* index = parseExpression();
+                const Token& rightBracket = expect(TokenKind::RightBracket);
+                SourceSpan span{expression->span.file, expression->span.begin, rightBracket.span.end};
+
+                expression = arena_.make<IndexExpr>(span, expression, index);
+            } else {
+                break;
             }
-
-            const Token& rightParen = expect(TokenKind::RightParen);
-
-            SourceSpan span{expression->span.file, expression->span.begin, rightParen.span.end};
-
-            expression = arena_.make<CallExpr>(span, expression, std::move(arguments));
         }
 
         return expression;
+    }
+
+    Expr* Parser::parseArrayInitializer() {
+        const Token& leftBrace = expect(TokenKind::LeftBrace);
+
+        std::vector<Expr*> elements;
+        if (!check(TokenKind::RightBrace)) {
+            do {
+                if (check(TokenKind::LeftBrace)) {
+                    elements.push_back(parseArrayInitializer());
+                } else {
+                    elements.push_back(parseExpression());
+                }
+            } while (match(TokenKind::Comma));
+        }
+
+        const Token& rightBrace = expect(TokenKind::RightBrace);
+        SourceSpan span{leftBrace.span.file, leftBrace.span.begin, rightBrace.span.end};
+        return arena_.make<ArrayInitializerExpr>(span, std::move(elements));
     }
 
     Stmt* Parser::parseReturnStmt() {
@@ -337,22 +451,22 @@ namespace compiler {
         return arena_.make<ReturnStmt>(span, value);
     }
 
-    Stmt* Parser::parseAssignmentOrExpressionStmt() {
+    Stmt* Parser::parseAssignmentOrExpressionStmt(TokenKind terminator) {
         Expr* expression = parseExpression();
 
         if (match(TokenKind::Equal)) {
             Expr* value = parseExpression();
 
-            const Token& semicolon = expect(TokenKind::Semicolon);
+            const Token& endToken = expect(terminator);
 
-            SourceSpan span{expression->span.file, expression->span.begin, semicolon.span.end};
+            SourceSpan span{expression->span.file, expression->span.begin, endToken.span.end};
 
             return arena_.make<AssignmentStmt>(span, expression, value);
         }
 
-        const Token& semicolon = expect(TokenKind::Semicolon);
+        const Token& endToken = expect(terminator);
 
-        SourceSpan span{expression->span.file ,expression->span.begin, semicolon.span.end};
+        SourceSpan span{expression->span.file ,expression->span.begin, endToken.span.end};
 
         return arena_.make<ExpressionStmt>(span, expression);
     }
@@ -378,7 +492,19 @@ namespace compiler {
             return parseDeclarationStmt();
         }
 
-        return parseAssignmentOrExpressionStmt();
+        if (check(TokenKind::Break)) {
+            return parseBreakStmt();
+        }
+
+        if (check(TokenKind::Continue)) {
+            return parseContinueStmt();
+        }
+
+        if (check(TokenKind::For)) {
+            return parseForStmt();
+        }
+
+        return parseAssignmentOrExpressionStmt(TokenKind::Semicolon);
     }
 
     BlockStmt* Parser::parseBlockStmt() {
@@ -417,7 +543,6 @@ namespace compiler {
         }
 
         SourceSpan span{ifToken.span.file, ifToken.span.begin, elseBranch != nullptr ? elseBranch->span.end : thenBranch->span.end};
-
         return arena_.make<IfStmt>(span, condition, thenBranch, elseBranch);
     }
 
@@ -435,15 +560,102 @@ namespace compiler {
         return arena_.make<WhileStmt>(span, condition, body);
     }
 
-    TypeSyntax* Parser::parseTypeSyntax() {
-        const Token& nameToken = expect(TokenKind::Identifier);
+    BreakStmt* Parser::parseBreakStmt() {
+        const Token& breakToken = expect(TokenKind::Break);
+        const Token& semicolonToken = expect(TokenKind::Semicolon);
 
-        return arena_.make<NameTypeSyntax>(nameToken.span);
+        SourceSpan span{breakToken.span.file, breakToken.span.begin, semicolonToken.span.end};
+
+        return arena_.make<BreakStmt>(span);
+    }
+
+    ContinueStmt* Parser::parseContinueStmt() {
+        const Token& continueToken = expect(TokenKind::Continue);
+        const Token& semicolonToken = expect(TokenKind::Semicolon);
+
+        SourceSpan span{continueToken.span.file, continueToken.span.begin, semicolonToken.span.end};
+
+        return arena_.make<ContinueStmt>(span);
+    }
+
+    ForStmt* Parser::parseForStmt() {
+        const Token& forToken = expect(TokenKind::For);
+
+        expect(TokenKind::LeftParen);
+        Stmt* initializer;
+        if (check(TokenKind::Let) || check(TokenKind::Const)) {
+            initializer = parseDeclarationStmt();
+        } else {
+            initializer = parseAssignmentOrExpressionStmt(TokenKind::Semicolon);
+        }
+
+        Expr* condition = parseExpression();
+        expect(TokenKind::Semicolon);
+
+        Stmt* increment = parseAssignmentOrExpressionStmt(TokenKind::RightParen);
+
+        BlockStmt* body = parseBlockStmt();
+
+        SourceSpan span{forToken.span.file, forToken.span.begin, body->span.end};
+        return arena_.make<ForStmt>(span, initializer, condition, increment, body);
+    }
+
+    TypeSyntax* Parser::parseTypeSyntax() {
+        if (check(TokenKind::Star)) {
+            const Token& pointerToken = advance();
+            TypeSyntax* pointee = parseTypeSyntax();
+
+            SourceSpan span{pointerToken.span.file, pointerToken.span.begin, pointee->span.end};
+
+            return arena_.make<PointerTypeSyntax>(span, pointee);
+        }
+
+        TypeSyntax* base;
+        SourceSpan span{};
+        if (check(TokenKind::LeftParen)) {
+            const Token& leftParenToken = advance();
+            base = parseTypeSyntax();
+            const Token& rightParenToken = expect(TokenKind::RightParen);
+
+            span = SourceSpan{leftParenToken.span.file, leftParenToken.span.begin, rightParenToken.span.end};
+        }else {
+            const Token& nameToken = expect(TokenKind::Identifier);
+            base = arena_.make<NameTypeSyntax>(nameToken.span);
+            span = nameToken.span;
+        }
+
+        std::vector<std::uint64_t> dimensions;
+        while (check(TokenKind::LeftBracket)) {
+            advance();
+
+            const Token& sizeToken = expect(TokenKind::IntegerLiteral);
+            std::string_view text = sourceManager_.getText(sizeToken.span);
+            std::uint64_t elementCount{};
+
+            for (char c : text) {
+                int digit = c - '0';
+
+                if (elementCount > (INT64_MAX - digit) / 10) {
+                    throw std::runtime_error("integer literal out of range");
+                }
+
+                elementCount = elementCount * 10 + digit;
+            }
+
+            dimensions.push_back(elementCount);
+            const Token& rightBracketToken = expect(TokenKind::RightBracket);
+            span.end = rightBracketToken.span.end;
+        }
+
+        for (std::size_t i = dimensions.size(); i > 0; i--) {
+            base = arena_.make<ArrayTypeSyntax>(span, base, dimensions[i - 1]);
+        }
+
+        return base;
     }
 
     Stmt* Parser::parseDeclarationStmt() {
         const Token& keyword = tokens_[current_];
-
         bool isMutable;
 
         if (match(TokenKind::Let)) {
@@ -454,21 +666,22 @@ namespace compiler {
         }
 
         const Token& name = expect(TokenKind::Identifier);
-
         expect(TokenKind::Colon);
-
         TypeSyntax* type = parseTypeSyntax();
-
         expect(TokenKind::Equal);
 
-        Expr* initializer = parseExpression();
+        Expr* initializer;
+
+        if (check(TokenKind::LeftBrace)) {
+            initializer = parseArrayInitializer();
+        } else {
+            initializer = parseExpression();
+        }
 
         const Token& semicolon = expect(TokenKind::Semicolon);
 
         SourceSpan span{keyword.span.file, keyword.span.begin, semicolon.span.end};
-
         VarDecl* declaration = arena_.make<VarDecl>(span, name.span, type, initializer, isMutable);
-
         return arena_.make<DeclStmt>(span, declaration);
     }
 

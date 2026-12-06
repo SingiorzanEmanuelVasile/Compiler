@@ -22,6 +22,12 @@ namespace compiler {
             case TypeKind::Void:
                 return TypeIR::Void;
 
+            case TypeKind::Pointer:
+                return TypeIR::Pointer;
+
+            case TypeKind::Array:
+                return TypeIR::Array;
+
             default:
                 throw std::logic_error("unsupported type in IR lowering");
         }
@@ -108,47 +114,47 @@ namespace compiler {
         }
 
         case StmtKind::Declaration: {
-            auto* declarationStatement = static_cast<DeclStmt*>(statement);
+            DeclStmt* declarationStatement = static_cast<DeclStmt*>(statement);
+            VarDecl* variable = static_cast<VarDecl*>(declarationStatement->declaration);
+            VariableSymbol* variableSymbol = static_cast<VariableSymbol*>(variable->symbol);
 
-            auto* variable = static_cast<VarDecl*>(declarationStatement->declaration);
+            const Type* type = variableSymbol->type;
 
-            auto* variableSymbol = static_cast<VariableSymbol*>(variable->symbol);
+            LocalSlotId slot = builder.createLocalSlot(lowerType(type), sizeOf(type), 8);
 
-            std::optional<ValueId> initializer = lowerExpression(variable->initializer, builder);
+            if (type->kind == TypeKind::Array) {
+                ValueId baseAddressId = builder.emitAddressOf(slot);
 
-            if (!initializer.has_value()) {
-                throw std::logic_error("variable initializer does not produce a value");
+                lowerArrayInitializer(variable->initializer, type, baseAddressId, builder);
+            } else {
+                std::optional<ValueId> initializer = lowerExpression(variable->initializer, builder);
+
+                if (!initializer.has_value()) {
+                    throw std::logic_error("variable initializer does not produce a value");
+                }
+
+                builder.emitStore(slot, *initializer);
             }
 
-            LocalSlotId slot = builder.createLocalSlot(lowerType(variableSymbol->type));
-
             localSlots_.emplace(variableSymbol, slot);
-
-            builder.emitStore(slot, *initializer);
 
             return;
         }
 
         case StmtKind::Assignment: {
             auto* assignment = static_cast<AssignmentStmt*>(statement);
-
-            auto* target = static_cast<NameExpr*>(assignment->target);
-
-            auto* variable = static_cast<VariableSymbol*>(target->symbol);
-
-            auto iterator = localSlots_.find(variable);
-
-            if (iterator == localSlots_.end()) {
-                throw std::logic_error("variable has no IR local slot");
-            }
-
             std::optional<ValueId> value = lowerExpression(assignment->value, builder);
 
-            if (!value.has_value()) {
-                throw std::logic_error("assignment value does not produce a value");
-            }
+            if (assignment->target->kind == ExprKind::Name) {
+                auto* target = static_cast<NameExpr*>(assignment->target);
+                auto* variable = static_cast<VariableSymbol*>(target->symbol);
+                auto iterator = localSlots_.find(variable);
 
-            builder.emitStore(iterator->second, *value);
+                builder.emitStore(iterator->second, *value);
+            }else {
+                ValueId addressId = lowerLValue(assignment->target, builder);
+                builder.emitStoreIndirect(addressId, *value);
+            }
 
             return;
         }
@@ -188,6 +194,21 @@ namespace compiler {
         case StmtKind::While: {
             lowerWhileStatement(static_cast<WhileStmt*>(statement), builder);
 
+            return;
+        }
+
+        case StmtKind::Break: {
+            builder.emitJump(loopContext_->breakTarget);
+            return;
+        }
+
+        case StmtKind::Continue: {
+            builder.emitJump(loopContext_->continueTarget);
+            return;
+        }
+
+        case StmtKind::For: {
+            lowerForStatement(static_cast<ForStmt*>(statement), builder);
             return;
         }
     }
@@ -249,6 +270,10 @@ namespace compiler {
             case ExprKind::Unary: {
                 auto* unary = static_cast<UnaryExpr*>(expression);
 
+                if (unary->op == UnaryOp::AddressOf) {
+                    return lowerLValue(unary->operand, builder);
+                }
+
                 std::optional<ValueId> operand = lowerExpression(unary->operand, builder);
 
                 if (!operand.has_value()) {
@@ -261,6 +286,12 @@ namespace compiler {
 
                     case UnaryOp::LogicalNot:
                         return builder.emitUnary(UnaryOpIR::LogicalNot, *operand);
+
+                    case UnaryOp::BitwiseNot:
+                        return builder.emitUnary(UnaryOpIR::BitwiseNot, *operand);
+
+                    case UnaryOp::Dereference:
+                        return builder.emitLoadIndirect(*operand, lowerType(unary->type));
                 }
 
                 throw std::logic_error("unknown unary operator");
@@ -322,6 +353,21 @@ namespace compiler {
                     case BinaryOp::LogicalAnd:
                     case BinaryOp::LogicalOr:
                         break;
+
+                    case BinaryOp::BitwiseAnd:
+                        return builder.emitBinary(BinaryOpIR::BitwiseAnd, *left, *right);
+
+                    case BinaryOp::BitwiseOr:
+                        return builder.emitBinary(BinaryOpIR::BitwiseOr, *left, *right);
+
+                    case BinaryOp::BitwiseXor:
+                        return builder.emitBinary(BinaryOpIR::BitwiseXor, *left, *right);
+
+                    case BinaryOp::ShiftLeft:
+                        return builder.emitBinary(BinaryOpIR::ShiftLeft, *left, *right);
+
+                    case BinaryOp::ShiftRight:
+                        return builder.emitBinary(BinaryOpIR::ShiftRight, *left, *right);
                 }
 
                 throw std::logic_error("unknown binary operator");
@@ -359,6 +405,12 @@ namespace compiler {
                 return builder.emitCall(functionIterator->second, std::move(arguments), lowerType(function->returnType));
             }
 
+            case ExprKind::Index: {
+                ValueId addressId = lowerLValue(expression, builder);
+
+                return builder.emitLoadIndirect(addressId, lowerType(expression->type));
+            }
+
             default:
                 throw std::logic_error("unknown expression kind");
         }
@@ -371,7 +423,7 @@ namespace compiler {
             throw std::logic_error("left operand of && does not produce a value");
         }
 
-        LocalSlotId resultSlot = builder.createLocalSlot(TypeIR::Bool);
+        LocalSlotId resultSlot = builder.createLocalSlot(TypeIR::Bool, 8, 8);
 
         BlockId rightBlock = builder.createBlock();
         BlockId falseBlock = builder.createBlock();
@@ -411,7 +463,7 @@ namespace compiler {
             throw std::logic_error("left operand of || does not produce a value");
         }
 
-        LocalSlotId resultSlot = builder.createLocalSlot(TypeIR::Bool);
+        LocalSlotId resultSlot = builder.createLocalSlot(TypeIR::Bool, 8, 8);
 
         BlockId trueBlock = builder.createBlock();
         BlockId rightBlock = builder.createBlock();
@@ -517,32 +569,97 @@ namespace compiler {
 
     void IRLowering::lowerWhileStatement(WhileStmt* statement, IRBuilder& builder) {
         BlockId conditionBlock = builder.createBlock();
-
         BlockId bodyBlock = builder.createBlock();
-
         BlockId afterBlock = builder.createBlock();
 
         builder.emitJump(conditionBlock);
 
         builder.setCurrentBlockId(conditionBlock);
-
-        std::optional<ValueId> condition =lowerExpression(statement->condition, builder);
-
-        if (!condition.has_value()) {
-            throw std::logic_error("while condition does not produce a value");
-        }
-
+        std::optional<ValueId> condition = lowerExpression(statement->condition, builder);
         builder.emitBranch(*condition, bodyBlock, afterBlock);
 
         builder.setCurrentBlockId(bodyBlock);
 
+        std::optional<LoopContext> previousContext = loopContext_;
+        loopContext_ = LoopContext{afterBlock, conditionBlock};
+
         lowerStatement(statement->body, builder);
 
-        if (builder.hasCurrentBlock() &&! builder.currentBlockHasExit()) {
+        loopContext_ = previousContext;
+
+        if (builder.hasCurrentBlock() && !builder.currentBlockHasExit()) {
             builder.emitJump(conditionBlock);
         }
 
         builder.setCurrentBlockId(afterBlock);
+    }
+
+    void IRLowering::lowerForStatement(ForStmt* statement, IRBuilder& builder) {
+        BlockId initializerBlock = builder.createBlock();
+        BlockId conditionBlock = builder.createBlock();
+        BlockId bodyBlock = builder.createBlock();
+        BlockId incrementBlock = builder.createBlock();
+        BlockId afterBlock = builder.createBlock();
+
+        builder.emitJump(initializerBlock);
+
+        builder.setCurrentBlockId(initializerBlock);
+        lowerStatement(statement->initializer, builder);
+        builder.emitJump(conditionBlock);
+
+        builder.setCurrentBlockId(conditionBlock);
+        std::optional<ValueId> condition = lowerExpression(statement->condition, builder);
+        builder.emitBranch(*condition, bodyBlock, afterBlock);
+
+        builder.setCurrentBlockId(incrementBlock);
+        lowerStatement(statement->increment, builder);
+        builder.emitJump(conditionBlock);
+
+        builder.setCurrentBlockId(bodyBlock);
+
+        std::optional<LoopContext> previousContext = loopContext_;
+        loopContext_ = LoopContext{afterBlock, incrementBlock};
+
+        lowerStatement(statement->body, builder);
+
+        loopContext_ = previousContext;
+
+        if (builder.hasCurrentBlock() && !builder.currentBlockHasExit()) {
+            builder.emitJump(incrementBlock);
+        }
+
+        builder.setCurrentBlockId(afterBlock);
+    }
+
+    ValueId IRLowering::lowerLValue(Expr* expr, IRBuilder& builder) {
+        if (expr->kind == ExprKind::Name) {
+            NameExpr* name = static_cast<NameExpr*>(expr);
+
+            const VariableSymbol* variable = static_cast<const VariableSymbol*>(name->symbol);
+            LocalSlotId slotId = localSlots_.at(variable);
+
+            return builder.emitAddressOf(slotId);
+        }
+
+        if (expr->kind == ExprKind::Unary) {
+            UnaryExpr* unary = static_cast<UnaryExpr*>(expr);
+
+            if (unary->op == UnaryOp::Dereference) {
+                return *lowerExpression(unary->operand, builder);
+            }
+        }
+
+        if (expr->kind == ExprKind::Index) {
+            IndexExpr* index = static_cast<IndexExpr*>(expr);
+
+            ValueId baseAddressId = lowerLValue(index->base, builder);
+            ValueId indexId = *lowerExpression(index->index, builder);
+
+            std::uint32_t elementSize = sizeOf(expr->type);
+            return builder.emitElementAddress(baseAddressId, indexId, elementSize);
+        }
+
+        throw std::logic_error("invalid lvalue");
     }
 
     ModuleIR IRLowering::lower(TranslationUnit& translationUnit) {
@@ -557,14 +674,54 @@ namespace compiler {
                 continue;
             }
 
-            auto* functionDecl =
-                static_cast<FunctionDecl*>(declaration);
+            auto* functionDecl = static_cast<FunctionDecl*>(declaration);
 
-            module.functions.push_back(
-                lowerFunction(functionDecl)
-            );
+            module.functions.push_back(lowerFunction(functionDecl));
         }
 
         return module;
+    }
+
+    std::uint32_t IRLowering::sizeOf(const Type* type) const {
+        switch (type->kind) {
+            case TypeKind::I64:
+            case TypeKind::Bool:
+            case TypeKind::Pointer:
+                return 8;
+            case TypeKind::Array: {
+                std::uint32_t elementSize = sizeOf(type->elementType);
+
+                if (type->elementCount > INT32_MAX) {
+                    throw std::overflow_error("too many array elements");
+                }
+                std::uint64_t totalSize = type->elementCount * elementSize;
+                if (totalSize > INT32_MAX) {
+                    throw std::overflow_error("array size is too large");
+                }
+
+                return static_cast<std::uint32_t>(totalSize);
+            }
+
+            case TypeKind::Void:
+                throw std::logic_error("void has no storage size");
+        }
+        throw std::logic_error("unknown type");
+    }
+
+    void IRLowering::lowerArrayInitializer(Expr* expression, const Type* type, ValueId baseAddressId, IRBuilder& builder) {
+        if (type->kind == TypeKind::Array) {
+            ArrayInitializerExpr* initializer = static_cast<ArrayInitializerExpr*>(expression);
+            std::uint32_t elementSize = sizeOf(type->elementType);
+
+            for (size_t i = 0; i < initializer->elements.size(); i++) {
+                ValueId indexId = builder.emitConstI64(i);
+                ValueId elementAddressId = builder.emitElementAddress(baseAddressId, indexId, elementSize);
+
+                lowerArrayInitializer(initializer->elements[i], type->elementType, elementAddressId, builder);
+            }
+        }else {
+            ValueId valueId = *lowerExpression(expression, builder);
+            builder.emitStoreIndirect(baseAddressId, valueId);
+        }
     }
 }

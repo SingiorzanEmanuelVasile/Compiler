@@ -10,7 +10,8 @@
 namespace compiler {
     enum class UnaryOpIR {
         Negate,
-        LogicalNot
+        LogicalNot,
+        BitwiseNot
     };
 
     enum class BinaryOpIR {
@@ -25,13 +26,21 @@ namespace compiler {
         Less,
         LessEqual,
         Greater,
-        GreaterEqual
+        GreaterEqual,
+
+        BitwiseAnd,
+        BitwiseOr,
+        BitwiseXor,
+        ShiftLeft,
+        ShiftRight
     };
 
     enum class TypeIR {
         I64,
         Bool,
-        Void
+        Void,
+        Pointer,
+        Array
     };
 
     struct ValueId {
@@ -90,11 +99,37 @@ namespace compiler {
         std::vector<ValueId> argumentIds;
     };
 
+    struct AddressOfInstruction {
+        ValueId resultId;
+        LocalSlotId slotId;
+    };
+
+    struct LoadIndirectInstruction {
+        ValueId resultId;
+        ValueId addressId;
+    };
+
+    struct StoreIndirectInstruction {
+        ValueId addressId;
+        ValueId valueId;
+    };
+
+    struct ElementAddressInstruction {
+        ValueId resultId;
+        ValueId baseAddressId;
+        ValueId indexId;
+        std::uint32_t elementSize;
+    };
+
     using Instruction = std::variant<
         ConstI64Instruction,
         ConstBoolInstruction,
         LoadInstruction,
         StoreInstruction,
+        AddressOfInstruction,
+        LoadIndirectInstruction,
+        StoreIndirectInstruction,
+        ElementAddressInstruction,
         UnaryOperation,
         BinaryOperation,
         CallInstruction
@@ -138,6 +173,9 @@ namespace compiler {
     struct LocalSlot {
         LocalSlotId slotId;
         TypeIR type;
+
+        std::uint32_t size{};
+        std::uint32_t alignment{};
     };
 
     struct FunctionIR {

@@ -8,21 +8,32 @@
 
 namespace compiler {
 
+    enum ExecutionKind {
+        Normal,
+        Return,
+        Break,
+        Continue
+    };
+
+    struct ExecutionResult {
+        ExecutionKind kind{};
+        RuntimeValue value{};
+    };
+
     class Interpreter {
     public:
         Interpreter(TranslationUnit& unit);
 
         RuntimeValue evalExpr(Expr* expr, RuntimeEnvironment& environment);
-
         RuntimeValue run(FunctionDecl* entry);
     private:
         RuntimeValue callFunction(FunctionSymbol* function, const std::vector<RuntimeValue>& arguments);
+        RuntimeValue* evalLValue(Expr* expr, RuntimeEnvironment& environment);
 
         std::unordered_map<FunctionSymbol*, FunctionDecl*> functions_;
 
-        std::optional<RuntimeValue> execStatement(Stmt* statement,RuntimeEnvironment& environment);
-
-        std::optional<RuntimeValue> execBlock(BlockStmt* block,RuntimeEnvironment& environment);
+        ExecutionResult execStatement(Stmt* statement,RuntimeEnvironment& environment);
+        ExecutionResult execBlock(BlockStmt* block,RuntimeEnvironment& environment);
     };
 
 }

@@ -76,9 +76,76 @@ namespace compiler {
                         break;
                     }
 
+                    case MachineOpcode::Lea64: {
+                        VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
+                        FrameSlotId slot = std::get<FrameSlotId>(instruction.operands[1]);
+
+                        std::uint32_t destinationOffset = layout.offsets[destination.id];
+                        std::uint32_t slotOffset = layout.offsets[function.virtualRegisters.size() + slot.id];
+
+                        out << "lea r10, [rbp - " << slotOffset << "]\n";
+                        out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
+
+                        break;
+                    }
+
+                    case MachineOpcode::ElementAddress64: {
+                        VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
+                        VirtualRegisterId base = std::get<VirtualRegisterId>(instruction.operands[1]);
+                        VirtualRegisterId index = std::get<VirtualRegisterId>(instruction.operands[2]);
+                        std::int64_t elementSize = std::get<std::int64_t>(instruction.operands[3]);
+
+                        std::uint32_t destinationOffset = layout.offsets[destination.id];
+                        std::uint32_t baseOffset = layout.offsets[base.id];
+                        std::uint32_t indexOffset = layout.offsets[index.id];
+
+                        out << "mov r10, QWORD PTR [rbp - " << baseOffset << "]\n";
+                        out << "mov r11, QWORD PTR [rbp - " << indexOffset << "]\n";
+                        if (elementSize == 1 || elementSize == 2 || elementSize == 4 || elementSize == 8) {
+                            out << "lea r10, [r10 + r11 * " << elementSize << "]\n";
+                        } else {
+                            out << "imul r11, " << elementSize << '\n';
+                            out << "add r10, r11\n";
+                        }
+
+                        out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
+                        break;
+                    }
+
+                    case MachineOpcode::LoadIndirect64: {
+                        VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
+                        VirtualRegisterId address = std::get<VirtualRegisterId>(instruction.operands[1]);
+
+                        std::uint32_t destinationOffset = layout.offsets[destination.id];
+                        std::uint32_t addressOffset = layout.offsets[address.id];
+
+                        out << "mov r10, QWORD PTR [rbp - " << addressOffset << "]\n";
+                        out << "mov r10, QWORD PTR [r10]\n";
+                        out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
+
+                        break;
+                    }
+
+                    case MachineOpcode::StoreIndirect64: {
+                        VirtualRegisterId address = std::get<VirtualRegisterId>(instruction.operands[0]);
+                        VirtualRegisterId source = std::get<VirtualRegisterId>(instruction.operands[1]);
+
+                        std::uint32_t addressOffset = layout.offsets[address.id];
+                        std::uint32_t sourceOffset = layout.offsets[source.id];
+
+                        out << "mov r10, QWORD PTR [rbp - " << addressOffset << "]\n";
+                        out << "mov r11, QWORD PTR [rbp - " << sourceOffset << "]\n";
+                        out << "mov QWORD PTR [r10], r11\n";
+
+                        break;
+                    }
+
                     case MachineOpcode::Add64rr:
                     case MachineOpcode::Sub64rr:
-                    case MachineOpcode::Mul64rr: {
+                    case MachineOpcode::Mul64rr:
+                    case MachineOpcode::And64rr:
+                    case MachineOpcode::Or64rr:
+                    case MachineOpcode::Xor64rr: {
                         VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
                         VirtualRegisterId source = std::get<VirtualRegisterId>(instruction.operands[1]);
 
@@ -92,8 +159,14 @@ namespace compiler {
                             out << "add r10, r11\n";
                         }else if (instruction.opcode == MachineOpcode::Sub64rr) {
                             out << "sub r10, r11\n";
-                        }else {
+                        }else if (instruction.opcode == MachineOpcode::Mul64rr){
                             out << "imul r10, r11\n";
+                        }else if (instruction.opcode == MachineOpcode::And64rr) {
+                            out << "and r10, r11\n";
+                        }else if (instruction.opcode == MachineOpcode::Or64rr) {
+                            out << "or r10, r11\n";
+                        }else if (instruction.opcode == MachineOpcode::Xor64rr) {
+                            out << "xor r10, r11\n";
                         }
 
                         out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
@@ -123,14 +196,19 @@ namespace compiler {
                         break;
                     }
 
-                    case MachineOpcode::Neg64r: {
+                    case MachineOpcode::Neg64r:
+                    case MachineOpcode::Not64r:{
                         VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
 
                         std::uint32_t offset = layout.offsets[destination.id];
 
                         out << "mov r10, QWORD PTR [rbp - " << offset << "]\n";
 
-                        out << "neg r10\n";
+                        if (instruction.opcode == MachineOpcode::Neg64r) {
+                            out << "neg r10\n";
+                        } else {
+                            out << "not r10\n";
+                        }
 
                         out << "mov QWORD PTR [rbp - " << offset << "], r10\n";
 
@@ -149,6 +227,28 @@ namespace compiler {
                         out << "test r10, r10\n";
                         out << "sete al\n";
                         out << "movzx r10, al\n";
+
+                        out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
+
+                        break;
+                    }
+
+                    case MachineOpcode::Shl64rr:
+                    case MachineOpcode::Sar64rr: {
+                        VirtualRegisterId destination = std::get<VirtualRegisterId>(instruction.operands[0]);
+                        VirtualRegisterId source = std::get<VirtualRegisterId>(instruction.operands[1]);
+
+                        std::uint32_t destinationOffset = layout.offsets[destination.id];
+                        std::uint32_t sourceOffset = layout.offsets[source.id];
+
+                        out << "mov r10, QWORD PTR [rbp - " << destinationOffset << "]\n";
+                        out << "mov rcx, QWORD PTR [rbp - " << sourceOffset << "]\n";
+
+                        if (instruction.opcode == MachineOpcode::Shl64rr) {
+                            out << "shl r10, cl\n";
+                        }else {
+                            out << "sar r10, cl\n";
+                        }
 
                         out << "mov QWORD PTR [rbp - " << destinationOffset << "], r10\n";
 

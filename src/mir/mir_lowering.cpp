@@ -36,7 +36,7 @@ namespace compiler {
         slotMapping_.reserve(function.localSlots.size());
 
         for (std::size_t i = 0; i < function.localSlots.size(); i++) {
-            slotMapping_.push_back(builder.createFrameSlot(8, 8));
+            slotMapping_.push_back(builder.createFrameSlot(function.localSlots[i].size, function.localSlots[i].alignment));
         }
 
         builder.setCurrentBlock(machineFunction.entryBlockId);
@@ -56,20 +56,21 @@ namespace compiler {
                     builder.emitMov64ri(valueRegisters_[instr->resultId.id], instr->value ? 1 : 0);
                 }
                 else if (const auto* instr = std::get_if<LoadInstruction>(&instruction)) {
-                    builder.emitLoad64(
-                        valueRegisters_[instr->resultId.id],
-                        slotMapping_[instr->slotId.id]
-                    );
+                    builder.emitLoad64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
                 }
                 else if (const auto* instr = std::get_if<StoreInstruction>(&instruction)) {
-                    builder.emitStore64(
-                        slotMapping_[instr->slotId.id],
-                        valueRegisters_[instr->valueId.id]
-                    );
+                    builder.emitStore64(slotMapping_[instr->slotId.id], valueRegisters_[instr->valueId.id]);
+                }else if (const auto* instr = std::get_if<AddressOfInstruction>(&instruction)) {
+                    builder.emitLea64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
+                }else if (const auto* instr = std::get_if<LoadIndirectInstruction>(&instruction)) {
+                    builder.emitLoadIndirect64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->addressId.id]);
+                }else if (const auto* instr = std::get_if<StoreIndirectInstruction>(&instruction)) {
+                    builder.emitStoreIndirect64(valueRegisters_[instr->addressId.id], valueRegisters_[instr->valueId.id]);
+                }else if (const auto* instr = std::get_if<ElementAddressInstruction>(&instruction)) {
+                    builder.emitElementAddress64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->baseAddressId.id], valueRegisters_[instr->indexId.id], instr->elementSize);
                 }
 
                 else if (const auto* instr = std::get_if<UnaryOperation>(&instruction)) {
-
                     switch (instr->operation) {
                         case UnaryOpIR::Negate:
                             builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->operandId.id]);
@@ -78,6 +79,11 @@ namespace compiler {
 
                         case UnaryOpIR::LogicalNot:
                             builder.emitLogicalNot64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->operandId.id]);
+                            break;
+
+                        case UnaryOpIR::BitwiseNot:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->operandId.id]);
+                            builder.emitNot64r(valueRegisters_[instr->resultId.id]);
                             break;
 
                         default:
@@ -109,6 +115,31 @@ namespace compiler {
                         case BinaryOpIR::Remainder:
                             builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
                             builder.emitRem64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
+                            break;
+
+                        case BinaryOpIR::BitwiseAnd:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
+                            builder.emitAnd64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
+                            break;
+
+                        case BinaryOpIR::BitwiseOr:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
+                            builder.emitOr64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
+                            break;
+
+                        case BinaryOpIR::BitwiseXor:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
+                            builder.emitXor64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
+                            break;
+
+                        case BinaryOpIR::ShiftLeft:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
+                            builder.emitShl64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
+                            break;
+
+                        case BinaryOpIR::ShiftRight:
+                            builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->leftId.id]);
+                            builder.emitSar64rr(valueRegisters_[instr->resultId.id], valueRegisters_[instr->rightId.id]);
                             break;
 
                         case BinaryOpIR::Equal:

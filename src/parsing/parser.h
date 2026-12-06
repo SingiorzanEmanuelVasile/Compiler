@@ -42,21 +42,29 @@ namespace compiler {
         Expr* parseExpression();
         Expr* parseLogicalOrExpr();
         Expr* parseLogicalAndExpr();
+        Expr* parseBitwiseAndExpr();
+        Expr* parseBitwiseOrExpr();
+        Expr* parseBitwiseXorExpr();
         Expr* parseEqualityExpr();
         Expr* parseRelationalExpr();
+        Expr* parseShiftExpr();
         Expr* parseAdditiveExpr();
         Expr* parseMultiplicativeExpr();
         Expr* parseUnaryExpr();
         Expr* parsePostfixExpr();
         Expr* parsePrimaryExpr();
+        Expr* parseArrayInitializer();
 
         Stmt* parseStatement();
         BlockStmt* parseBlockStmt();
         Stmt* parseReturnStmt();
         IfStmt* parseIfStmt();
         WhileStmt* parseWhileStmt();
+        BreakStmt* parseBreakStmt();
+        ContinueStmt* parseContinueStmt();
+        ForStmt* parseForStmt();
         Stmt* parseDeclarationStmt();
-        Stmt* parseAssignmentOrExpressionStmt();
+        Stmt* parseAssignmentOrExpressionStmt(TokenKind terminator);
 
         Decl* parseTopLevelDecl();
         FunctionDecl* parseFunctionDecl();

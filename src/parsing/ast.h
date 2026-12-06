@@ -18,7 +18,9 @@ namespace compiler {
         Name,
         Unary,
         Binary,
-        Call
+        Call,
+        Index,
+        ArrayInitializer
     };
 
     enum class StmtKind {
@@ -26,18 +28,26 @@ namespace compiler {
         Return,
         If,
         While,
+        For,
+        Continue,
+        Break,
         Assignment,
         Expression,
         Declaration
     };
 
     enum class TypeSyntaxKind {
-        Name
+        Name,
+        Pointer,
+        Array
     };
 
     enum class UnaryOp {
         Negate,
-        LogicalNot
+        LogicalNot,
+        BitwiseNot,
+        AddressOf,
+        Dereference
     };
 
     enum class BinaryOp {
@@ -55,7 +65,13 @@ namespace compiler {
         GreaterEqual,
 
         LogicalAnd,
-        LogicalOr
+        LogicalOr,
+
+        BitwiseAnd,
+        BitwiseOr,
+        BitwiseXor,
+        ShiftLeft,
+        ShiftRight
     };
 
     enum class DeclKind {
@@ -79,16 +95,16 @@ namespace compiler {
         const Type* type{};
 
         Expr(ExprKind kind, SourceSpan span)
-            : kind(kind), span(span) {
-        }
+            : kind(kind), span(span)
+        {}
     };
 
     struct IntegerLiteralExpr : Expr {
         std::int64_t value{};
 
         IntegerLiteralExpr(SourceSpan span, std::int64_t value)
-            : Expr(ExprKind::IntegerLiteral, span), value(value) {
-        }
+            : Expr(ExprKind::IntegerLiteral, span), value(value)
+        {}
     };
 
     struct NameExpr : Expr {
@@ -115,8 +131,8 @@ namespace compiler {
         UnaryExpr(SourceSpan span, UnaryOp op, Expr* operand)
             : Expr(ExprKind::Unary, span),
               op(op),
-              operand(operand) {
-        }
+              operand(operand)
+        {}
     };
 
     struct BinaryExpr : Expr {
@@ -128,8 +144,8 @@ namespace compiler {
             : Expr(ExprKind::Binary, span),
               left(left),
               op(op),
-              right(right) {
-        }
+              right(right)
+        {}
     };
 
     struct CallExpr : Expr {
@@ -143,6 +159,25 @@ namespace compiler {
         }
     };
 
+    struct IndexExpr : Expr {
+        Expr* base{};
+        Expr* index{};
+
+        IndexExpr(SourceSpan, Expr* base, Expr* index)
+            : Expr(ExprKind::Index, span),
+              base(base),
+              index(index)
+        {}
+    };
+
+    struct ArrayInitializerExpr : Expr {
+        std::vector<Expr*> elements;
+
+        ArrayInitializerExpr(SourceSpan span, std::vector<Expr*> elements)
+            : Expr(ExprKind::ArrayInitializer, span),
+              elements(std::move(elements))
+        {}
+    };
 
     // ================================== DECLARATIONS =================================== //
 
@@ -244,6 +279,33 @@ namespace compiler {
         }
     };
 
+    struct BreakStmt : Stmt {
+        BreakStmt(SourceSpan span)
+            : Stmt(StmtKind::Break, span)
+        {}
+    };
+
+    struct ContinueStmt : Stmt {
+        ContinueStmt(SourceSpan span)
+            : Stmt(StmtKind::Continue, span)
+        {}
+    };
+
+    struct ForStmt : Stmt {
+        Stmt* initializer{};
+        Expr* condition{};
+        Stmt* increment{};
+        BlockStmt* body{};
+
+        ForStmt(SourceSpan span, Stmt* initializer, Expr* condition, Stmt* increment, BlockStmt* body)
+            : Stmt(StmtKind::For, span),
+              initializer(initializer),
+              condition(condition),
+              increment(increment),
+              body(body)
+        {}
+    };
+
     struct AssignmentStmt : Stmt {
         Expr* target{};
         Expr* value{};
@@ -287,14 +349,31 @@ namespace compiler {
         SourceSpan span;
 
         TypeSyntax(TypeSyntaxKind kind, SourceSpan span)
-            : kind(kind), span(span) {
-        }
+            : kind(kind), span(span)
+        {}
     };
 
     struct NameTypeSyntax : TypeSyntax {
         NameTypeSyntax(SourceSpan span)
             : TypeSyntax(TypeSyntaxKind::Name, span) {
         }
+    };
+
+    struct PointerTypeSyntax : TypeSyntax {
+        TypeSyntax* pointee{};
+
+        PointerTypeSyntax(SourceSpan span, TypeSyntax* pointee)
+            : TypeSyntax(TypeSyntaxKind::Pointer, span), pointee(pointee)
+        {}
+    };
+
+    struct ArrayTypeSyntax : TypeSyntax {
+        TypeSyntax* elementType{};
+        std::uint64_t elementCount{};
+
+        ArrayTypeSyntax(SourceSpan span, TypeSyntax* elementType, std::uint64_t elementCount)
+            : TypeSyntax(TypeSyntaxKind::Array, span), elementType(elementType), elementCount(elementCount)
+        {}
     };
 
     // Represents the AST root for one source file.

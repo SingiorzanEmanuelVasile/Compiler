@@ -28,6 +28,8 @@ namespace compiler {
         Colon,
         Comma,
         Semicolon,
+        LeftBracket,
+        RightBracket,
 
         Arrow,
         Plus,
@@ -44,7 +46,18 @@ namespace compiler {
         Greater,
         GreaterEqual,
         AndAnd,
-        OrOr
+        OrOr,
+
+        And,
+        Or,
+        Xor,
+        Tilde,
+        ShiftLeft,
+        ShiftRight,
+
+        Break,
+        Continue,
+        For
     };
 
     struct Token {

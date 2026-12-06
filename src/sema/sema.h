@@ -18,15 +18,18 @@ namespace compiler {
         {}
 
         void analyze(TranslationUnit& unit);
+        void analyzeInitializer(Expr* expression, const Type* expectedType, Scope& scope);
 
     private:
         const Type* resolveType(const TypeSyntax* typeSyntax) const;
         void declareFunction(FunctionDecl* functionDecl);
         const Type* analyzeExpr(Expr* expr, const Scope& scope);
 
-        void analyzeStatement(Stmt* statement, Scope& scope, const Type* returnType);
-        void analyzeBlock(BlockStmt* blockStmt, Scope& scope, const Type* returnType);
+        void analyzeStatement(Stmt* statement, Scope& scope, const Type* returnType, bool inLoop = false);
+        void analyzeBlock(BlockStmt* blockStmt, Scope& scope, const Type* returnType, bool inLoop = false);
         void analyzeFunction(FunctionDecl* functionDecl);
+
+        bool isModifiableLValue(const Expr* expr) const;
 
         Scope globalScope_;
 

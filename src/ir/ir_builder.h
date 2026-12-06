@@ -15,7 +15,7 @@ namespace compiler {
         {}
 
         ValueId createParameter(TypeIR type);
-        LocalSlotId createLocalSlot(TypeIR type);
+        LocalSlotId createLocalSlot(TypeIR type, std::uint32_t size, std::uint32_t alignment);
         BlockId createBlock();
 
         void setCurrentBlockId(BlockId blockId);
@@ -30,6 +30,11 @@ namespace compiler {
         ValueId emitLoad(LocalSlotId slotId);
         void emitStore(LocalSlotId slotId, ValueId valueId);
 
+        ValueId emitAddressOf(LocalSlotId slotId);
+        ValueId emitLoadIndirect(ValueId addressId, TypeIR type);
+        void emitStoreIndirect(ValueId addressId, ValueId valueId);
+        ValueId emitElementAddress(ValueId baseAddressId, ValueId indexId, std::uint32_t elementSize);
+
         ValueId emitUnary(UnaryOpIR operation, ValueId operandId);
         ValueId emitBinary(BinaryOpIR operation, ValueId leftId, ValueId rightId);
         std::optional<ValueId> emitCall(FunctionId functionId, std::vector<ValueId> argumentIds, TypeIR returnType);
@@ -37,6 +42,7 @@ namespace compiler {
         void emitReturn(std::optional<ValueId> valueId);
         void emitJump(BlockId targetBlock);
         void emitBranch(ValueId conditionId, BlockId trueBlockId, BlockId falseBlockId);
+
     private:
         ValueId createValue(TypeIR type);
 

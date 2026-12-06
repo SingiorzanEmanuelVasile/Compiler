@@ -30,14 +30,21 @@ namespace compiler {
             case ExprKind::Unary: {
                 auto* unary = static_cast<UnaryExpr*>(expr);
 
-                RuntimeValue operand = evalExpr(unary->operand, environment);
-
                 switch (unary->op) {
                     case UnaryOp::Negate: {
-                        return RuntimeValue(-operand.asI64());
+                        return RuntimeValue(-evalExpr(unary->operand, environment).asI64());
                     }
                     case UnaryOp::LogicalNot:
-                        return RuntimeValue(!operand.asBool());
+                        return RuntimeValue(!evalExpr(unary->operand, environment).asBool());
+
+                    case UnaryOp::BitwiseNot:
+                        return RuntimeValue(~evalExpr(unary->operand, environment).asI64());
+
+                    case UnaryOp::AddressOf:
+                        return RuntimeValue(evalLValue(unary->operand, environment));
+
+                    case UnaryOp::Dereference:
+                        return *evalLValue(unary, environment);
                 }
                 throw std::runtime_error("unknown unary operator");
             }
@@ -137,6 +144,10 @@ namespace compiler {
                             return RuntimeValue(left.asI64() == right.asI64());
                         }
 
+                        if (left.isPointer()) {
+                            return RuntimeValue(left.asPointer() == right.asPointer());
+                        }
+
                         return RuntimeValue(left.asBool() == right.asBool());
                     }
 
@@ -147,7 +158,41 @@ namespace compiler {
                             return RuntimeValue(left.asI64() != right.asI64());
                         }
 
+                        if (left.isPointer()) {
+                            return RuntimeValue(left.asPointer() != right.asPointer());
+                        }
+
                         return RuntimeValue(left.asBool() != right.asBool());
+                    }
+
+                    case BinaryOp::BitwiseAnd: {
+                        RuntimeValue right = evalExpr(binary->right, environment);
+
+                        return RuntimeValue(left.asI64() & right.asI64());
+                    }
+
+                    case BinaryOp::BitwiseOr: {
+                        RuntimeValue right = evalExpr(binary->right, environment);
+
+                        return RuntimeValue(left.asI64() | right.asI64());
+                    }
+
+                    case BinaryOp::BitwiseXor: {
+                        RuntimeValue right = evalExpr(binary->right, environment);
+
+                        return RuntimeValue(left.asI64() ^ right.asI64());
+                    }
+
+                    case BinaryOp::ShiftLeft: {
+                        RuntimeValue right = evalExpr(binary->right, environment);
+
+                        return RuntimeValue(left.asI64() << (right.asI64() & 63));
+                    }
+
+                    case BinaryOp::ShiftRight: {
+                        RuntimeValue right = evalExpr(binary->right, environment);
+
+                        return RuntimeValue(left.asI64() >> (right.asI64() & 63));
                     }
                 }
                 throw std::runtime_error("unknown binary operator");
@@ -169,45 +214,57 @@ namespace compiler {
                 return callFunction(function, arguments);
             }
 
+            case ExprKind::ArrayInitializer: {
+                const ArrayInitializerExpr* initializer = static_cast<ArrayInitializerExpr*>(expr);
+
+                std::vector<RuntimeValue> elements;
+                elements.reserve(initializer->elements.size());
+
+                for (Expr* element : initializer->elements) {
+                    elements.push_back(evalExpr(element, environment));
+                }
+
+                return RuntimeValue(std::move(elements));
+            }
+
+            case ExprKind::Index: {
+                return *evalLValue(expr, environment);
+            }
+
             default:
                 throw std::runtime_error("unsupported expression in interpreter");
         }
     }
 
-    std::optional<RuntimeValue> Interpreter::execStatement(Stmt* statement, RuntimeEnvironment& environment) {
+    ExecutionResult Interpreter::execStatement(Stmt* statement, RuntimeEnvironment& environment) {
         switch (statement->kind) {
             case StmtKind::Return: {
                 auto* returnStmt = static_cast<ReturnStmt*>(statement);
 
                 if (returnStmt->value == nullptr) {
-                    return RuntimeValue();
+                    return ExecutionResult{ExecutionKind::Return, RuntimeValue{}};
                 }
 
-                return evalExpr(returnStmt->value, environment);
+                return ExecutionResult{ExecutionKind::Return, evalExpr(returnStmt->value, environment)};
             }
 
             case StmtKind::Declaration: {
                 auto* declStmt = static_cast<DeclStmt*>(statement);
-
                 auto* declValue = static_cast<VarDecl*>(declStmt->declaration);
 
-                RuntimeValue value = evalExpr(declValue->initializer, environment);
+                environment.define(declValue->symbol, evalExpr(declValue->initializer, environment));
 
-                environment.define(declValue->symbol, std::move(value));
-
-                return std::nullopt;
+                return ExecutionResult{ExecutionKind::Normal};
             }
 
             case StmtKind::Assignment: {
                 auto* assignmentStmt = static_cast<AssignmentStmt*>(statement);
+                RuntimeValue value = evalExpr(assignmentStmt->value, environment);
+                RuntimeValue* target = evalLValue(assignmentStmt->target, environment);
 
-                auto* target = static_cast<NameExpr*>(assignmentStmt->target);
+                *target = value;
 
-                RuntimeValue value = evalExpr(assignmentStmt->value,environment);
-
-                environment.assign(target->symbol, std::move(value));
-
-                return std::nullopt;
+                return ExecutionResult{ExecutionKind::Normal};
             }
 
             case StmtKind::Expression: {
@@ -215,7 +272,7 @@ namespace compiler {
 
                 evalExpr(expressionStmt->expression, environment);
 
-                return std::nullopt;
+                return ExecutionResult{ExecutionKind::Normal};
             }
 
             case StmtKind::If: {
@@ -228,27 +285,59 @@ namespace compiler {
                 }
 
                 if (ifStmt->elseBranch != nullptr) {
-                    return execStatement(
-                        ifStmt->elseBranch,
-                        environment
-                    );
+                    return execStatement(ifStmt->elseBranch, environment);
                 }
 
-                return std::nullopt;
+                return ExecutionResult{ExecutionKind::Normal};
             }
 
             case StmtKind::While: {
                 auto* whileStmt = static_cast<WhileStmt*>(statement);
 
                 while (evalExpr(whileStmt->condition,environment).asBool()) {
-                    std::optional<RuntimeValue> result = execStatement(whileStmt->body,environment);
+                    ExecutionResult result = execStatement(whileStmt->body,environment);
 
-                    if (result.has_value()) {
+                    if (result.kind == ExecutionKind::Return) {
                         return result;
+                    }
+
+                    if (result.kind == ExecutionKind::Break) {
+                        break;
                     }
                 }
 
-                return std::nullopt;
+                return ExecutionResult{ExecutionKind::Normal};
+            }
+
+            case StmtKind::For: {
+                auto* forStmt = static_cast<ForStmt*>(statement);
+
+                RuntimeEnvironment forEnvironment(&environment);
+
+                execStatement(forStmt->initializer, forEnvironment);
+
+                while (evalExpr((forStmt->condition), forEnvironment).asBool()) {
+                    ExecutionResult result = execStatement(forStmt->body, forEnvironment);
+
+                    if (result.kind == ExecutionKind::Return) {
+                        return result;
+                    }
+
+                    if (result.kind == ExecutionKind::Break) {
+                        break;
+                    }
+                    execStatement(forStmt->increment, forEnvironment);
+                }
+
+                return ExecutionResult{ExecutionKind::Normal};
+            }
+
+            case StmtKind::Break: {
+                return ExecutionResult{ExecutionKind::Break};
+            }
+
+            case StmtKind::Continue: {
+                return ExecutionResult{ExecutionKind::Continue};
             }
 
             case StmtKind::Block: {
@@ -263,22 +352,21 @@ namespace compiler {
         throw std::runtime_error("unknown statement kind");
     }
 
-    std::optional<RuntimeValue> Interpreter::execBlock(BlockStmt* block, RuntimeEnvironment& environment) {
+    ExecutionResult Interpreter::execBlock(BlockStmt* block, RuntimeEnvironment& environment) {
         for (Stmt* statements : block->statements) {
-            std::optional<RuntimeValue> result = execStatement(statements, environment);
+            ExecutionResult result = execStatement(statements, environment);
 
-            if (result.has_value()) {
+            if (result.kind != ExecutionKind::Normal) {
                 return result;
             }
         }
 
-        return std::nullopt;
+        return ExecutionResult{ExecutionKind::Normal};
     }
 
     Interpreter::Interpreter(TranslationUnit& unit) {
         for (Decl* declaration : unit.declarations) {
             auto* functionDecl = static_cast<FunctionDecl*>(declaration);
-
             auto* functionSymbol = static_cast<FunctionSymbol*>(functionDecl->symbol);
 
             functions_.emplace(functionSymbol,functionDecl);
@@ -287,10 +375,6 @@ namespace compiler {
 
     RuntimeValue Interpreter::callFunction(FunctionSymbol* function, const std::vector<RuntimeValue>& arguments) {
         auto iterator = functions_.find(function);
-
-        if (iterator == functions_.end()) {
-            throw std::runtime_error("function declaration not found");
-        }
 
         FunctionDecl* functionDecl = iterator->second;
 
@@ -302,10 +386,10 @@ namespace compiler {
             environment.define(parameterDecl->symbol, arguments[i]);
         }
 
-        std::optional<RuntimeValue> result = execBlock(functionDecl->body,environment);
+        ExecutionResult result = execBlock(functionDecl->body,environment);
 
-        if (result.has_value()) {
-            return *result;
+        if (result.kind == ExecutionKind::Return) {
+            return result.value;
         }
 
         if (function->returnType->kind != TypeKind::Void) {
@@ -313,6 +397,33 @@ namespace compiler {
         }
 
         return RuntimeValue();
+    }
+
+    RuntimeValue* Interpreter::evalLValue(Expr* expr, RuntimeEnvironment& environment) {
+        if (expr->kind == ExprKind::Name) {
+            NameExpr* name = static_cast<NameExpr*>(expr);
+
+            return environment.getLocation(name->symbol);
+        }
+
+        if (expr->kind == ExprKind::Unary) {
+            UnaryExpr* unary = static_cast<UnaryExpr*>(expr);
+
+            if (unary->op == UnaryOp::Dereference) {
+                RuntimeValue pointer = evalExpr(unary->operand, environment);
+
+                return pointer.asPointer();
+            }
+        }
+
+        if (expr->kind == ExprKind::Index) {
+            IndexExpr* index = static_cast<IndexExpr*>(expr);
+
+            RuntimeValue* base = evalLValue(index->base, environment);
+            std::int64_t position = evalExpr(index->index, environment).asI64();
+
+            return &base->asArray()[position];
+        }
     }
 
     RuntimeValue Interpreter::run(FunctionDecl* entry) {

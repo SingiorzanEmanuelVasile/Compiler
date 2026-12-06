@@ -5,14 +5,26 @@ namespace compiler {
     enum class TypeKind {
         I64,
         Bool,
-        Void
+        Void,
+        Pointer,
+        Array
     };
 
     struct Type {
         TypeKind kind;
 
-        Type(TypeKind kind)
-            :kind(kind)
+        const Type* pointee{};
+        const Type* elementType{};
+        std::uint64_t elementCount{};
+
+        Type(TypeKind kind, const Type* pointee = nullptr)
+            :kind(kind), pointee(pointee)
+        {}
+
+        Type(const Type* elementType, std::uint64_t elementCount)
+            : kind(TypeKind::Array),
+              elementType(elementType),
+              elementCount(elementCount)
         {}
     };
 }

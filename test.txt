@@ -1,3 +1,343 @@
+fn setValue(p: *i64, value: i64) -> void {
+    *p = value;
+    return;
+}
+
+fn readArray(p: *i64[3], i: i64) -> i64 {
+    return (*p)[i];
+}
+
+fn readMatrix(p: *i64[2][3], row: i64, col: i64) -> i64 {
+    return (*p)[row][col];
+}
+
+fn identityPointer(p: *i64) -> *i64 {
+    return p;
+}
+
+fn incrementAndCheck(p: *i64) -> bool {
+    *p = *p + 1;
+    return true;
+}
+
+fn factorial(n: i64) -> i64 {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fn sumEight(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64) -> i64 {
+    return a + b + c + d + e + f + g + h;
+}
+
 fn main() -> i64 {
-    return 42;
+    let arr: i64[3] = {10, 20, 30};
+
+    if (arr[0] != 10 || arr[1] != 20 || arr[2] != 30) {
+        return 1;
+    }
+
+    let i: i64 = 1;
+
+    if (arr[i + 1] != 30) {
+        return 2;
+    }
+
+    arr[i] = 50;
+
+    if (arr[1] != 50 || arr[0] != 10 || arr[2] != 30) {
+        return 3;
+    }
+
+    let computed: i64[3] = {arr[0] + 2, factorial(3), arr[i]};
+
+    if (computed[0] != 12 || computed[1] != 6 || computed[2] != 50) {
+        return 4;
+    }
+
+    let matrix: i64[2][3] = {{1, 2, 3}, {4, 5, 6}};
+
+    if (matrix[0][0] != 1 || matrix[0][1] != 2 || matrix[0][2] != 3 || matrix[1][0] != 4 || matrix[1][1] != 5 || matrix[1][2] != 6) {
+        return 5;
+    }
+
+    let row: i64 = 1;
+    let col: i64 = 2;
+
+    if (matrix[row][col] != 6) {
+        return 6;
+    }
+
+    matrix[row][col] = 99;
+
+    if (matrix[1][2] != 99 || matrix[0][2] != 3 || matrix[1][1] != 5) {
+        return 7;
+    }
+
+    let cube: i64[2][2][2] = {{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}};
+
+    if (cube[0][1][1] != 4 || cube[1][0][0] != 5 || cube[1][1][1] != 8) {
+        return 8;
+    }
+
+    cube[1][0][1] = 77;
+
+    if (cube[1][0][1] != 77 || cube[0][0][1] != 2 || cube[1][1][1] != 8) {
+        return 9;
+    }
+
+    let p: *i64 = &arr[1];
+
+    if (*p != 50) {
+        return 10;
+    }
+
+    *p = 60;
+
+    if (arr[1] != 60) {
+        return 11;
+    }
+
+    let whole: *i64[3] = &arr;
+
+    (*whole)[2] = 70;
+
+    if ((*whole)[2] != 70 || arr[2] != 70) {
+        return 12;
+    }
+
+    let matrixPointer: *i64[2][3] = &matrix;
+
+    (*matrixPointer)[0][1] = 22;
+
+    if (matrix[0][1] != 22 || (*matrixPointer)[1][2] != 99) {
+        return 13;
+    }
+
+    let rowPointer: *i64[3] = &matrix[1];
+
+    (*rowPointer)[0] = 44;
+
+    if (matrix[1][0] != 44) {
+        return 14;
+    }
+
+    let pointers: (*i64)[3] = {&arr[0], &arr[1], &matrix[1][2]};
+
+    *pointers[2] = 88;
+
+    if (*pointers[0] != 10 || *pointers[1] != 60 || matrix[1][2] != 88) {
+        return 15;
+    }
+
+    pointers[0] = &arr[2];
+    *pointers[0] = 71;
+
+    if (arr[0] != 10 || arr[2] != 71) {
+        return 16;
+    }
+
+    let pp: **i64 = &p;
+
+    **pp = 61;
+
+    if (arr[1] != 61 || *p != 61) {
+        return 17;
+    }
+
+    setValue(&arr[0], 11);
+
+    if (arr[0] != 11) {
+        return 18;
+    }
+
+    if (readArray(whole, 2) != 71 || readMatrix(matrixPointer, 1, 2) != 88) {
+        return 19;
+    }
+
+    let returnedPointer: *i64 = identityPointer(&arr[1]);
+
+    *returnedPointer = 62;
+
+    if (arr[1] != 62) {
+        return 20;
+    }
+
+    if (p != returnedPointer || p == &arr[0] || whole != &arr) {
+        return 21;
+    }
+
+    let flags: bool[3] = {true, false, 5 > 2};
+
+    if (!flags[0] || flags[1] || !flags[2]) {
+        return 22;
+    }
+
+    flags[1] = true;
+
+    let flagPointer: *bool = &flags[2];
+
+    *flagPointer = false;
+
+    if (!flags[1] || flags[2]) {
+        return 23;
+    }
+
+    const fixed: i64[2][2] = {{7, 8}, {9, 10}};
+
+    let before: i64 = 123;
+    let separate: i64[1] = {456};
+    let after: i64 = 789;
+
+    separate[0] = 999;
+
+    if (fixed[1][0] != 9 || before != 123 || after != 789 || separate[0] != 999 || arr[0] != 11) {
+        return 24;
+    }
+
+    let sum: i64 = 0;
+
+    for (let k: i64 = 0; k < 3; k = k + 1) {
+        sum = sum + arr[k];
+    }
+
+    if (sum != 144) {
+        return 25;
+    }
+
+    let w: i64 = 0;
+    let whileSum: i64 = 0;
+
+    while (w < 3) {
+        whileSum = whileSum + arr[w];
+        w = w + 1;
+    }
+
+    if (whileSum != 144) {
+        return 26;
+    }
+
+    let forSum: i64 = 0;
+
+    for (let k: i64 = 0; k < 10; k = k + 1) {
+        if (k == 2) {
+            continue;
+        }
+
+        if (k == 5) {
+            break;
+        }
+
+        forSum = forSum + k;
+    }
+
+    if (forSum != 8) {
+        return 27;
+    }
+
+    let nested: i64 = 0;
+    let r: i64 = 0;
+
+    while (r < 3) {
+        r = r + 1;
+
+        if (r == 2) {
+            continue;
+        }
+
+        for (let c: i64 = 0; c < 4; c = c + 1) {
+            if (c == 2) {
+                break;
+            }
+
+            nested = nested + 1;
+        }
+
+        if (r == 3) {
+            break;
+        }
+    }
+
+    if (nested != 4) {
+        return 28;
+    }
+
+    if (7 + 5 != 12 || 7 - 5 != 2 || 7 * 5 != 35 || 17 / 5 != 3 || 17 % 5 != 2) {
+        return 29;
+    }
+
+    if (-17 / 5 != -3 || -17 % 5 != -2 || -(-9) != 9) {
+        return 30;
+    }
+
+    if ((12 & 10) != 8 || (12 | 3) != 15 || (5 ^ 3) != 6 || (~12) != -13 || (3 << 4) != 48 || (48 >> 4) != 3 || (-16 >> 2) != -4) {
+        return 31;
+    }
+
+    if (!(2 < 3) || !(3 <= 3) || !(5 > 4) || !(5 >= 5) || !(3 == 3) || !(3 != 4)) {
+        return 32;
+    }
+
+    let counter: i64 = 0;
+
+    let leftFalse: bool = false && incrementAndCheck(&counter);
+    let leftTrue: bool = true || incrementAndCheck(&counter);
+
+    if (leftFalse || !leftTrue || counter != 0) {
+        return 33;
+    }
+
+    let runAnd: bool = true && incrementAndCheck(&counter);
+    let runOr: bool = false || incrementAndCheck(&counter);
+
+    if (!runAnd || !runOr || counter != 2 || runAnd != true || runOr == false) {
+        return 34;
+    }
+
+    if (factorial(5) != 120) {
+        return 35;
+    }
+
+    if (sumEight(1, 2, 3, 4, 5, 6, 7, 8) != 36) {
+        return 36;
+    }
+
+    let selected: i64 = 0;
+
+    if (arr[0] == 11) {
+        selected = 1;
+    } else {
+        selected = 2;
+    }
+
+    if (selected != 1) {
+        return 37;
+    }
+
+    if (arr[0] == 999) {
+        selected = 3;
+    } else {
+        selected = 4;
+    }
+
+    if (selected != 4) {
+        return 37;
+    }
+
+    let shadow: i64 = 7;
+
+    {
+        let shadow: i64 = 9;
+
+        if (shadow != 9) {
+            return 38;
+        }
+    }
+
+    if (shadow != 7) {
+        return 38;
+    }
+
+    return 0;
 }

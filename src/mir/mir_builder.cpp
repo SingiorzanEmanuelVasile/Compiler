@@ -75,6 +75,38 @@ namespace compiler {
         function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Store64,{destination, source}});
     }
 
+    void MIRBuilder::emitLea64(VirtualRegisterId destination, FrameSlotId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Lea64, {destination, source}});
+    }
+
+    void MIRBuilder::emitElementAddress64(VirtualRegisterId destination, VirtualRegisterId base, VirtualRegisterId index, std::uint32_t size) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::ElementAddress64, {destination, base, index, (std::int64_t)size}});
+    }
+
+    void MIRBuilder::emitLoadIndirect64(VirtualRegisterId destination, VirtualRegisterId address) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::LoadIndirect64, {destination, address}});
+    }
+
+    void MIRBuilder::emitStoreIndirect64(VirtualRegisterId address, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::StoreIndirect64, {address, source}});
+    }
+
     void MIRBuilder::emitAdd64rr(VirtualRegisterId destination, VirtualRegisterId source) {
         if (!currentBlockId_.has_value()) {
             throw std::logic_error("No current machine block");
@@ -137,6 +169,54 @@ namespace compiler {
         }
 
         function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::LogicalNot64,{destination, source}});
+    }
+
+    void MIRBuilder::emitAnd64rr(VirtualRegisterId destination, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::And64rr, {destination, source}});
+    }
+
+    void MIRBuilder::emitOr64rr(VirtualRegisterId destination, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Or64rr, {destination, source}});
+    }
+
+    void MIRBuilder::emitXor64rr(VirtualRegisterId destination, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Xor64rr, {destination, source}});
+    }
+
+    void MIRBuilder::emitNot64r(VirtualRegisterId destination) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Not64r, {destination}});
+    }
+
+    void MIRBuilder::emitShl64rr(VirtualRegisterId destination, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Shl64rr, {destination, source}});
+    }
+
+    void MIRBuilder::emitSar64rr(VirtualRegisterId destination, VirtualRegisterId source) {
+        if (!currentBlockId_.has_value()) {
+            throw std::logic_error("No current machine block");
+        }
+
+        function_.blocks[currentBlockId_->id].instructions.push_back({MachineOpcode::Sar64rr, {destination, source}});
     }
 
     void MIRBuilder::emitCmpEq64(VirtualRegisterId destination, VirtualRegisterId lhs, VirtualRegisterId rhs) {

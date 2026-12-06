@@ -24,7 +24,6 @@ namespace compiler {
             if (iterator != values_.end()) {
                 return iterator->second;
             }
-
             if (parent_ != nullptr) {
                 return parent_->get(symbol);
             }
@@ -32,17 +31,14 @@ namespace compiler {
             throw std::runtime_error("runtime value not found");
         }
 
-        void assign(const Symbol* symbol, RuntimeValue value) {
+        RuntimeValue* getLocation(const Symbol* symbol) {
             auto iterator = values_.find(symbol);
 
             if (iterator != values_.end()) {
-                iterator->second = std::move(value);
-                return;
+                return &iterator->second;
             }
-
             if (parent_ != nullptr) {
-                parent_->assign(symbol, std::move(value));
-                return;
+                return parent_->getLocation(symbol);
             }
 
             throw std::runtime_error("runtime value not found");

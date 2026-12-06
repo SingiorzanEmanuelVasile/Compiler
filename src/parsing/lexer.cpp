@@ -84,6 +84,12 @@ namespace compiler {
             kind = TokenKind::True;
         } else if (text == "false") {
             kind = TokenKind::False;
+        }else if (text == "break") {
+            kind = TokenKind::Break;
+        }else if (text == "continue") {
+            kind = TokenKind::Continue;
+        }else if (text == "for") {
+            kind = TokenKind::For;
         }
 
         tokens.push_back(Token{kind, span});
@@ -173,19 +179,39 @@ namespace compiler {
                     break;
 
                 case '<':
-                    tokens.push_back(Token{match('=') ? TokenKind::LessEqual : TokenKind::Less, SourceSpan{file_, begin, position_}});
+                    if (match('=')) {
+                        tokens.push_back(Token{TokenKind::LessEqual, SourceSpan{file_, begin, position_}});
+                    }else if (match('<')) {
+                        tokens.push_back(Token{TokenKind::ShiftLeft, SourceSpan{file_, begin, position_}});
+                    }else {
+                        tokens.push_back(Token{TokenKind::Less, SourceSpan{file_, begin, position_}});
+                    }
                     break;
 
                 case '>':
-                    tokens.push_back(Token{match('=') ? TokenKind::GreaterEqual : TokenKind::Greater, SourceSpan{file_, begin, position_}});
+                    if (match('=')) {
+                        tokens.push_back(Token{TokenKind::GreaterEqual, SourceSpan{file_, begin, position_}});
+                    } else if (match('>')) {
+                        tokens.push_back(Token{TokenKind::ShiftRight, SourceSpan{file_, begin, position_}});
+                    } else {
+                        tokens.push_back(Token{TokenKind::Greater, SourceSpan{file_, begin, position_}});
+                    }
                     break;
 
                 case '&':
-                    tokens.push_back(Token{match('&') ? TokenKind::AndAnd : TokenKind::Invalid,SourceSpan{file_, begin, position_}});
+                    tokens.push_back(Token{match('&') ? TokenKind::AndAnd : TokenKind::And, SourceSpan{file_, begin, position_}});
                     break;
 
                 case '|':
-                    tokens.push_back(Token{match('|') ? TokenKind::OrOr : TokenKind::Invalid,SourceSpan{file_, begin, position_}});
+                    tokens.push_back(Token{match('|') ? TokenKind::OrOr : TokenKind::Or, SourceSpan{file_, begin, position_}});
+                    break;
+
+                case '^':
+                    tokens.push_back(Token{TokenKind::Xor, SourceSpan{file_, begin, position_}});
+                    break;
+
+                case '~':
+                    tokens.push_back(Token{TokenKind::Tilde, SourceSpan{file_, begin, position_}});
                     break;
 
                 case '/':
@@ -195,6 +221,14 @@ namespace compiler {
                         tokens.push_back(Token{TokenKind::Slash, SourceSpan{file_, begin, position_}});
                         break;
                     }
+                    break;
+
+                case '[':
+                    tokens.push_back(Token{TokenKind::LeftBracket, SourceSpan{file_, begin, position_}});
+                    break;
+
+                case ']':
+                    tokens.push_back(Token{TokenKind::RightBracket, SourceSpan{file_, begin, position_}});
                     break;
 
                 default:

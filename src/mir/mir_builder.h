@@ -23,6 +23,11 @@ namespace compiler{
         void emitStore64(FrameSlotId destination, VirtualRegisterId source);
         void emitMov64ri(VirtualRegisterId destination, std::int64_t immediate);
 
+        void emitLea64(VirtualRegisterId destination, FrameSlotId slotId);
+        void emitElementAddress64(VirtualRegisterId destination, VirtualRegisterId base, VirtualRegisterId index, std::uint32_t size);
+        void emitLoadIndirect64(VirtualRegisterId destination, VirtualRegisterId address);
+        void emitStoreIndirect64(VirtualRegisterId address, VirtualRegisterId source);
+
         void emitAdd64rr(VirtualRegisterId destination, VirtualRegisterId source);
         void emitSub64rr(VirtualRegisterId destination, VirtualRegisterId source);
         void emitMul64rr(VirtualRegisterId destination, VirtualRegisterId source);
@@ -31,6 +36,15 @@ namespace compiler{
         void emitRem64rr(VirtualRegisterId destination, VirtualRegisterId source);
         void emitNeg64r(VirtualRegisterId destination);
         void emitLogicalNot64(VirtualRegisterId destination, VirtualRegisterId source);
+
+        void emitAnd64rr(VirtualRegisterId destination, VirtualRegisterId source);
+        void emitOr64rr(VirtualRegisterId destination, VirtualRegisterId source);
+        void emitXor64rr(VirtualRegisterId destination, VirtualRegisterId source);
+
+        void emitNot64r(VirtualRegisterId destination);
+
+        void emitShl64rr(VirtualRegisterId destination, VirtualRegisterId source);
+        void emitSar64rr(VirtualRegisterId destination, VirtualRegisterId source);
 
         void emitCmpEq64(VirtualRegisterId destination, VirtualRegisterId lhs, VirtualRegisterId rhs);
         void emitCmpNe64(VirtualRegisterId destination, VirtualRegisterId lhs, VirtualRegisterId rhs);

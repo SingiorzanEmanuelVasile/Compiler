@@ -9,13 +9,15 @@ namespace compiler {
         if (type == TypeIR::Void) {
             throw std::logic_error("void cannot have a ValueId");
         }
+        if (type == TypeIR::Array) {
+            throw std::logic_error("array cannot have a ValueId");
+        }
 
         if (function_.valueInformation.size() > std::numeric_limits<std::uint32_t>::max()) {
             throw std::overflow_error("too many IR values");
         }
 
         ValueId valueId{static_cast<std::uint32_t>(function_.valueInformation.size())};
-
         function_.valueInformation.push_back(ValueInfo{type});
 
         return valueId;
@@ -29,9 +31,17 @@ namespace compiler {
         return valueId;
     }
 
-    LocalSlotId IRBuilder::createLocalSlot(TypeIR type) {
+    LocalSlotId IRBuilder::createLocalSlot(TypeIR type, std::uint32_t size, std::uint32_t alignment) {
         if (type == TypeIR::Void) {
             throw std::logic_error("void cannot be stored in a local slot");
+        }
+
+        if (size == 0) {
+            throw std::logic_error("local slot size must be greater than zero");
+        }
+
+        if (alignment == 0) {
+            throw std::logic_error("local slot alignment must be greater than zero");
         }
 
         if (function_.localSlots.size() > std::numeric_limits<std::uint32_t>::max()) {
@@ -39,8 +49,7 @@ namespace compiler {
         }
 
         LocalSlotId slotId{static_cast<std::uint32_t>(function_.localSlots.size())};
-
-        function_.localSlots.push_back(LocalSlot{slotId, type});
+        function_.localSlots.push_back(LocalSlot{slotId, type, size, alignment});
 
         return slotId;
     }
@@ -150,6 +159,77 @@ namespace compiler {
         currentBasicBlock().instructions.push_back(StoreInstruction{slotId, valueId});
     }
 
+    ValueId IRBuilder::emitAddressOf(LocalSlotId slotId) {
+        if (currentBlockHasExit()) {
+            throw std::logic_error("cannot emit instruction after block exit");
+        }
+
+        ValueId resultId = createValue(TypeIR::Pointer);
+        currentBasicBlock().instructions.push_back(AddressOfInstruction{resultId, slotId});
+
+        return resultId;
+    }
+
+    ValueId IRBuilder::emitLoadIndirect(ValueId addressId, TypeIR type) {
+        if (currentBlockHasExit()) {
+            throw std::logic_error("cannot emit instruction after block exit");
+        }
+
+        TypeIR addressType = function_.valueInformation.at(addressId.id).type;
+        if (addressType != TypeIR::Pointer) {
+            throw std::logic_error("indirect load requires pointer");
+        }
+        if (type == TypeIR::Void) {
+            throw std::logic_error("cannot load void");
+        }
+
+        ValueId resultId = createValue(type);
+        currentBasicBlock().instructions.push_back(LoadIndirectInstruction{resultId, addressId});
+
+        return resultId;
+    }
+
+    void IRBuilder::emitStoreIndirect(ValueId addressId, ValueId valueId) {
+        if (currentBlockHasExit()) {
+            throw std::logic_error("cannot emit instruction after block exit");
+        }
+
+        TypeIR addressType = function_.valueInformation.at(addressId.id).type;
+        if (addressType != TypeIR::Pointer) {
+            throw std::logic_error("indirect store requires pointer");
+        }
+
+        TypeIR valueType = function_.valueInformation.at(valueId.id).type;
+        if (valueType == TypeIR::Void) {
+            throw std::logic_error("cannot store void");
+        }
+
+        currentBasicBlock().instructions.push_back(StoreIndirectInstruction{addressId, valueId});
+    }
+
+    ValueId IRBuilder::emitElementAddress(ValueId baseAddressId, ValueId indexId, std::uint32_t elementSize) {
+        if (currentBlockHasExit()) {
+            throw std::logic_error("cannot emit instruction after block exit");
+        }
+
+        TypeIR baseType = function_.valueInformation.at(baseAddressId.id).type;
+        TypeIR indexType = function_.valueInformation.at(indexId.id).type;
+        if (baseType != TypeIR::Pointer) {
+            throw std::logic_error("element address requires a pointer");
+        }
+        if (indexType != TypeIR::I64) {
+            throw std::logic_error("element index must be i64");
+        }
+        if (elementSize == 0) {
+            throw std::logic_error("element size must be greater than zero");
+        }
+
+        ValueId resultId = createValue(TypeIR::Pointer);
+        currentBasicBlock().instructions.push_back(ElementAddressInstruction{resultId, baseAddressId, indexId, elementSize});
+
+        return resultId;
+    }
+
     ValueId IRBuilder::emitUnary(UnaryOpIR operation, ValueId operandId) {
         if (currentBlockHasExit()) {
             throw std::logic_error("cannot emit instruction after block exit");
@@ -175,6 +255,15 @@ namespace compiler {
                 }
 
                 resultType = TypeIR::Bool;
+                break;
+            }
+
+            case UnaryOpIR::BitwiseNot: {
+                if (operandType != TypeIR::I64) {
+                    throw std::logic_error("bitwise not requires an i64 operand");
+                }
+
+                resultType = TypeIR::I64;
                 break;
             }
 
@@ -206,6 +295,11 @@ namespace compiler {
             case BinaryOpIR::Multiply:
             case BinaryOpIR::Divide:
             case BinaryOpIR::Remainder:
+            case BinaryOpIR::BitwiseAnd:
+            case BinaryOpIR::BitwiseOr:
+            case BinaryOpIR::BitwiseXor:
+            case BinaryOpIR::ShiftLeft:
+            case BinaryOpIR::ShiftRight:
                 if (leftType != TypeIR::I64 || rightType != TypeIR::I64) {
                     throw std::logic_error("arithmetic operation requires i64 operands");
                 }
@@ -217,6 +311,10 @@ namespace compiler {
             case BinaryOpIR::NotEqual:
                 if (leftType != rightType) {
                     throw std::logic_error("equality operation requires operands of the same type");
+                }
+
+                if (leftType != TypeIR::I64 && leftType != TypeIR::Bool && leftType != TypeIR::Pointer) {
+                    throw std::logic_error("type cannot be compared for equality");
                 }
 
                 resultType = TypeIR::Bool;
@@ -296,10 +394,6 @@ namespace compiler {
             throw std::logic_error("block already has an exit");
         }
 
-        if (targetBlockId.id >= function_.blocks.size()) {
-            throw std::out_of_range("invalid jump target block id");
-        }
-
         currentBasicBlock().exit = JumpExit{targetBlockId};
     }
 
@@ -312,10 +406,6 @@ namespace compiler {
 
         if (conditionType != TypeIR::Bool) {
             throw std::logic_error("branch condition must be bool");
-        }
-
-        if (trueBlockId.id >= function_.blocks.size() || falseBlockId.id >= function_.blocks.size()) {
-            throw std::out_of_range("invalid branch target block id");
         }
 
         currentBasicBlock().exit = BranchExit{conditionId, trueBlockId, falseBlockId};
