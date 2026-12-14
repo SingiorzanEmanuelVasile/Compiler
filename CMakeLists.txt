@@ -30,6 +30,14 @@ add_library(compiler_core
 
         src/backend/stack_frame.cpp
         src/backend/x86_64_emitter.cpp
+        src/ir/ir_printer.cpp
+        src/ir/ir_printer.h
+        src/ir/cfg.cpp
+        src/ir/cfg.h
+        src/ir/dominators.cpp
+        src/ir/dominators.h
+        src/ir/mem2reg.h
+        src/ir/mem2reg.cpp
 )
 
 target_include_directories(compiler_core PUBLIC

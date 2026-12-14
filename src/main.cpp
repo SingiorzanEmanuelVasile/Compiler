@@ -7,6 +7,8 @@
 #include "ir_lowering.h"
 #include "mir_lowering.h"
 #include "x86_64_emitter.h"
+#include "mem2reg.h"
+#include "ir_printer.h"
 
 #include <fstream>
 #include <iostream>
@@ -55,6 +57,16 @@ int main(int argc, char* argv[]) {
         std::cerr << "Starting IR lowering\n";
 
         compiler::ModuleIR irModule = irLowering.lower(unit);
+
+        std::cerr << "IR lowering OK\n";
+
+        for (compiler::FunctionIR& function : irModule.functions) {
+            compiler::mem2reg(function);
+        }
+
+        std::cerr << "Mem2Reg OK\n";
+
+        compiler::printIR(irModule, std::cout);
 
         compiler::MIRLowering mirLowering;
         compiler::MachineModule machineModule = mirLowering.lowerModule(irModule);

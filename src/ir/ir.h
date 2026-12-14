@@ -121,6 +121,16 @@ namespace compiler {
         std::uint32_t elementSize;
     };
 
+    struct PhiOperand {
+        BlockId blockId;
+        ValueId valueId;
+    };
+
+    struct PhiInstruction {
+        ValueId resultId;
+        std::vector<PhiOperand> operands;
+    };
+
     using Instruction = std::variant<
         ConstI64Instruction,
         ConstBoolInstruction,
@@ -132,7 +142,8 @@ namespace compiler {
         ElementAddressInstruction,
         UnaryOperation,
         BinaryOperation,
-        CallInstruction
+        CallInstruction,
+        PhiInstruction
     >;
 
     struct ReturnExit {

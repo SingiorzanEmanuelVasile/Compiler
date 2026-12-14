@@ -5,8 +5,89 @@
 
 #include <stdexcept>
 #include <limits>
+#include <unordered_map>
 
 namespace compiler {
+    struct PhiCopy {
+        BlockId targetBlockId;
+        VirtualRegisterId destination;
+        VirtualRegisterId source;
+    };
+
+    static std::vector<PhiCopy> collectPhiCopies(BlockId targetBlockId, const std::vector<PhiCopy>& copies) {
+        std::vector<PhiCopy> pending;
+
+        for (const PhiCopy& copy : copies) {
+            if (copy.targetBlockId.id == targetBlockId.id && copy.destination.id != copy.source.id) {
+                pending.push_back(copy);
+            }
+        }
+
+        return pending;
+    }
+
+    static void emitParallelCopies(MIRBuilder& builder, std::vector<PhiCopy>& pending) {
+        std::unordered_map<std::uint32_t, std::size_t> sourceUses;
+
+        for (const PhiCopy& copy : pending) {
+            sourceUses[copy.source.id]++;
+        }
+
+        while (!pending.empty()) {
+            bool emitted = false;
+
+            for (std::size_t i = 0; i < pending.size(); i++) {
+                const PhiCopy& copy = pending[i];
+
+                if (sourceUses[copy.destination.id] == 0) {
+                    builder.emitCopy(copy.destination, copy.source);
+
+                    sourceUses[copy.source.id]--;
+
+                    pending[i] = pending.back();
+                    pending.pop_back();
+
+                    emitted = true;
+                    break;
+                }
+            }
+
+            if (emitted) {
+                continue;
+            }
+
+            VirtualRegisterId saved = pending.front().destination;
+            VirtualRegisterId temporary = builder.createVirtualRegister(RegisterClass::GPR64);
+
+            builder.emitCopy(temporary, saved);
+
+            for (PhiCopy& copy : pending) {
+                if (copy.source.id == saved.id) {
+                    copy.source = temporary;
+
+                    sourceUses[saved.id]--;
+                    sourceUses[temporary.id]++;
+                }
+            }
+        }
+    }
+
+    static MachineBlockId createPhiEdgeBlock(MIRBuilder& builder, BlockId targetBlockId, MachineBlockId machineTargetBlockId, const std::vector<PhiCopy>& copies) {
+        std::vector<PhiCopy> pending = collectPhiCopies(targetBlockId, copies);
+
+        if (pending.empty()) {
+            return machineTargetBlockId;
+        }
+
+        MachineBlockId edgeBlock = builder.createBlock();
+        builder.setCurrentBlock(edgeBlock);
+
+        emitParallelCopies(builder, pending);
+        builder.emitJump(machineTargetBlockId);
+
+        return edgeBlock;
+    }
+
     MachineFunction MIRLowering::lowerFunction(const FunctionIR& function) {
         valueRegisters_.clear();
         valueRegisters_.reserve(function.valueInformation.size());
@@ -45,32 +126,54 @@ namespace compiler {
             builder.emitParameter(valueRegisters_[function.parameters[i].valueId.id], static_cast<uint32_t>(i));
         }
 
+        std::vector<std::vector<PhiCopy>> phiCopies(function.blocks.size());
+        for (const BasicBlock& block : function.blocks) {
+            for (const Instruction& instruction : block.instructions) {
+                const auto* instr = std::get_if<PhiInstruction>(&instruction);
+
+                if (!instr) {
+                    break;
+                }
+
+                for (const PhiOperand& operand : instr->operands) {
+                    phiCopies[operand.blockId.id].push_back(PhiCopy{block.blockId, valueRegisters_[instr->resultId.id], valueRegisters_[operand.valueId.id]});
+                }
+            }
+        }
+
         for (const BasicBlock& block : function.blocks) {
             builder.setCurrentBlock(blockMapping_[block.blockId.id]);
 
             for (const Instruction& instruction : block.instructions) {
-                if (const auto* instr = std::get_if<ConstI64Instruction>(&instruction)) {
-                    builder.emitMov64ri(valueRegisters_[instr->resultId.id], instr->value);
-                }
-                else if (const auto* instr = std::get_if<ConstBoolInstruction>(&instruction)) {
-                    builder.emitMov64ri(valueRegisters_[instr->resultId.id], instr->value ? 1 : 0);
-                }
-                else if (const auto* instr = std::get_if<LoadInstruction>(&instruction)) {
-                    builder.emitLoad64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
-                }
-                else if (const auto* instr = std::get_if<StoreInstruction>(&instruction)) {
-                    builder.emitStore64(slotMapping_[instr->slotId.id], valueRegisters_[instr->valueId.id]);
-                }else if (const auto* instr = std::get_if<AddressOfInstruction>(&instruction)) {
-                    builder.emitLea64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
-                }else if (const auto* instr = std::get_if<LoadIndirectInstruction>(&instruction)) {
-                    builder.emitLoadIndirect64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->addressId.id]);
-                }else if (const auto* instr = std::get_if<StoreIndirectInstruction>(&instruction)) {
-                    builder.emitStoreIndirect64(valueRegisters_[instr->addressId.id], valueRegisters_[instr->valueId.id]);
-                }else if (const auto* instr = std::get_if<ElementAddressInstruction>(&instruction)) {
-                    builder.emitElementAddress64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->baseAddressId.id], valueRegisters_[instr->indexId.id], instr->elementSize);
+                if (std::holds_alternative<PhiInstruction>(instruction)) {
+                    continue;
                 }
 
-                else if (const auto* instr = std::get_if<UnaryOperation>(&instruction)) {
+                if (const auto* instr = std::get_if<ConstI64Instruction>(&instruction)) {
+                    builder.emitMov64ri(valueRegisters_[instr->resultId.id], instr->value);
+
+                }else if (const auto* instr = std::get_if<ConstBoolInstruction>(&instruction)) {
+                    builder.emitMov64ri(valueRegisters_[instr->resultId.id], instr->value ? 1 : 0);
+
+                }else if (const auto* instr = std::get_if<LoadInstruction>(&instruction)) {
+                    builder.emitLoad64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
+
+                }else if (const auto* instr = std::get_if<StoreInstruction>(&instruction)) {
+                    builder.emitStore64(slotMapping_[instr->slotId.id], valueRegisters_[instr->valueId.id]);
+
+                }else if (const auto* instr = std::get_if<AddressOfInstruction>(&instruction)) {
+                    builder.emitLea64(valueRegisters_[instr->resultId.id], slotMapping_[instr->slotId.id]);
+
+                }else if (const auto* instr = std::get_if<LoadIndirectInstruction>(&instruction)) {
+                    builder.emitLoadIndirect64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->addressId.id]);
+
+                }else if (const auto* instr = std::get_if<StoreIndirectInstruction>(&instruction)) {
+                    builder.emitStoreIndirect64(valueRegisters_[instr->addressId.id], valueRegisters_[instr->valueId.id]);
+
+                }else if (const auto* instr = std::get_if<ElementAddressInstruction>(&instruction)) {
+                    builder.emitElementAddress64(valueRegisters_[instr->resultId.id], valueRegisters_[instr->baseAddressId.id], valueRegisters_[instr->indexId.id], instr->elementSize);
+
+                }else if (const auto* instr = std::get_if<UnaryOperation>(&instruction)) {
                     switch (instr->operation) {
                         case UnaryOpIR::Negate:
                             builder.emitCopy(valueRegisters_[instr->resultId.id], valueRegisters_[instr->operandId.id]);
@@ -200,9 +303,18 @@ namespace compiler {
                     builder.emitReturn(std::nullopt);
                 }
             }else if (const auto* exit = std::get_if<JumpExit>(&*block.exit)) {
+                std::vector<PhiCopy> pending = collectPhiCopies(exit->targetBlockId,phiCopies[block.blockId.id]);
+                emitParallelCopies(builder, pending);
+
                 builder.emitJump(blockMapping_[exit->targetBlockId.id]);
+
             }else if (const auto* exit = std::get_if<BranchExit>(&*block.exit)) {
-                builder.emitBranch(valueRegisters_[exit->conditionId.id], blockMapping_[exit->trueBlockId.id], blockMapping_[exit->falseBlockId.id]);
+                MachineBlockId trueBlock = createPhiEdgeBlock(builder, exit->trueBlockId, blockMapping_[exit->trueBlockId.id], phiCopies[block.blockId.id]);
+                MachineBlockId falseBlock = createPhiEdgeBlock(builder, exit->falseBlockId, blockMapping_[exit->falseBlockId.id], phiCopies[block.blockId.id]);
+
+                builder.setCurrentBlock(blockMapping_[block.blockId.id]);
+                builder.emitBranch(valueRegisters_[exit->conditionId.id], trueBlock, falseBlock);
+
             }else{
                 throw std::runtime_error("Unsupported IR block exit");
             }
