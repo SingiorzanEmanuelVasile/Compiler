@@ -15,6 +15,18 @@ namespace compiler {
         blocks.push_back(blockId);
     }
 
+    static BlockId intersect(BlockId finger1, BlockId finger2, const std::vector<std::optional<BlockId>>& idom, const std::vector<std::size_t>& rpoIndex) {
+        while (finger1.id != finger2.id) {
+            if (rpoIndex[finger1.id] > rpoIndex[finger2.id]) {
+                finger1 = *idom[finger1.id];
+            } else {
+                finger2 = *idom[finger2.id];
+            }
+        }
+
+        return finger1;
+    }
+
     DominatorInfo buildDominators(const FunctionIR& function, const CFG& cfg) {
         DominatorInfo info;
         std::size_t size = function.blocks.size();
@@ -31,55 +43,50 @@ namespace compiler {
 
         std::reverse(blocks.begin(), blocks.end());
 
-        std::vector<std::vector<std::uint8_t>> dominators(size, std::vector<std::uint8_t>(size, 0));
-        for (BlockId blockId : blocks) {
-            if (blockId.id == function.entryBlockId.id) {
-                dominators[blockId.id][blockId.id] = 1;
-            }else {
-                for (BlockId candidate : blocks) {
-                    dominators[blockId.id][candidate.id] = 1;
-                }
-            }
+        std::vector<std::size_t> rpoIndex(size);
+
+        for (std::size_t i = 0; i < blocks.size(); i++) {
+            rpoIndex[blocks[i].id] = i;
         }
 
-        bool changed = true;
-        do {
-            changed = false;
+        std::vector<std::optional<BlockId>>& idom = info.immediateDominators;
+        idom[function.entryBlockId.id] = function.entryBlockId;
 
-            for (std::size_t i = 1; i < blocks.size(); i++) {
-                BlockId blockId = blocks[i];
-                std::vector<std::uint8_t> newDominators(size, 1);
+        while (true) {
+            bool changed = false;
+
+            for (BlockId blockId : blocks) {
+                if (blockId.id == function.entryBlockId.id) {
+                    continue;
+                }
+
+                std::optional<BlockId> newIdom;
 
                 for (BlockId predecessor : cfg.predecessors[blockId.id]) {
-                    if (!visited[predecessor.id]) {
+                    if (!idom[predecessor.id].has_value()) {
                         continue;
                     }
 
-                    for (std::size_t j = 0; j < size; j++) {
-                        newDominators[j] &= dominators[predecessor.id][j];
+                    if (!newIdom.has_value()) {
+                        newIdom = predecessor;
+                    } else {
+                        newIdom = intersect(*newIdom, predecessor, idom, rpoIndex);
                     }
                 }
-                newDominators[blockId.id] = 1;
 
-                if (newDominators != dominators[blockId.id]) {
-                    dominators[blockId.id] = newDominators;
+                if (newIdom.has_value() && (!idom[blockId.id].has_value() || idom[blockId.id]->id != newIdom->id)) {
+                    idom[blockId.id] = newIdom;
                     changed = true;
                 }
             }
-        }while (changed);
 
-        for (std::size_t i = 1; i < blocks.size(); i++) {
-            BlockId blockId = blocks[i];
-
-            for (std::size_t j = i; j > 0; j--) {
-                BlockId candidate = blocks[j - 1];
-                if (dominators[blockId.id][candidate.id]) {
-                    info.immediateDominators[blockId.id] = candidate;
-                    break;
-                }
+            if (!changed) {
+                break;
             }
         }
 
+        idom[function.entryBlockId.id] = std::nullopt;
+        
         for (std::size_t i = 1; i < blocks.size(); i++) {
             BlockId blockId = blocks[i];
             BlockId dominator = *info.immediateDominators[blockId.id];
